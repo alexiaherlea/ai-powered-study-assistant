@@ -1,4 +1,3 @@
-
 import { openDB } from 'idb'
 
 export type CourseDocument = {

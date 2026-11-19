@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react'
 import { Link, useParams } from 'react-router'
+
 import {
   ArrowLeft,
   Upload,
@@ -8,51 +9,51 @@ import {
   ExternalLink,
 } from 'lucide-react'
 
-import { type Course } from '../services/courseService'
+import type { Course } from '../services/courseService'
 
 import {
   getDocuments,
-  saveDocument,
+  uploadDocument,
   deleteDocument,
   type CourseDocument,
-} from '../services/documentStorage'
+} from '../services/documentService'
 
-const API_URL = 'http://127.0.0.1:8000/api/courses/'
+const COURSE_API = 'http://127.0.0.1:8000/api/courses/'
 
 export default function CourseDetails() {
   const { courseId } = useParams<{ courseId: string }>()
 
   const [course, setCourse] = useState<Course | null>(null)
   const [documents, setDocuments] = useState<CourseDocument[]>([])
+
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
 
-  // Load course from Django and documents from IndexedDB
+  // Load course and its documents from Django
   useEffect(() => {
     if (!courseId) {
-      setError('Invalid course ID.')
       setLoading(false)
+      setError('Invalid course ID.')
       return
     }
 
     let active = true
 
-    async function loadCourse() {
+    async function loadData() {
       try {
         setLoading(true)
         setError('')
 
-        // Fetch course data from Django
-        const response = await fetch(`${API_URL}${courseId}/`)
+        const response = await fetch(
+          `${COURSE_API}${courseId}/`
+        )
 
         if (!response.ok) {
-          throw new Error('Course not found.')
+          throw new Error('Could not load course.')
         }
 
         const courseData: Course = await response.json()
-
-        // Fetch documents from IndexedDB
         const documentData = await getDocuments(courseId!)
 
         if (active) {
@@ -64,7 +65,7 @@ export default function CourseDetails() {
           setError(
             err instanceof Error
               ? err.message
-              : 'Could not load course.'
+              : 'Loading failed.'
           )
         }
       } finally {
@@ -74,28 +75,27 @@ export default function CourseDetails() {
       }
     }
 
-    loadCourse()
+    loadData()
 
     return () => {
       active = false
     }
   }, [courseId])
 
-  // Upload PDF files to IndexedDB
-  async function handleUpload(event: ChangeEvent<HTMLInputElement>) {
+  // Upload PDFs to Django
+  async function handleUpload(
+    event: ChangeEvent<HTMLInputElement>
+  ) {
     const files = Array.from(event.target.files || [])
 
     if (!courseId || files.length === 0) return
 
-    setError('')
     setUploading(true)
+    setError('')
 
     try {
       for (const file of files) {
-        if (
-          file.type !== 'application/pdf' &&
-          !file.name.toLowerCase().endsWith('.pdf')
-        ) {
+        if (!file.name.toLowerCase().endsWith('.pdf')) {
           throw new Error('Only PDF files are allowed.')
         }
 
@@ -103,22 +103,19 @@ export default function CourseDetails() {
           throw new Error('Maximum file size is 10 MB.')
         }
 
-        const newDocument: CourseDocument = {
-          id: crypto.randomUUID(),
-          courseId,
-          name: file.name,
-          size: file.size,
-          uploadedAt: new Date().toISOString(),
-          file,
-        }
-
-        await saveDocument(newDocument)
+        await uploadDocument(courseId, file)
       }
 
-      // Refresh document list
       const updatedDocuments = await getDocuments(courseId)
       setDocuments(updatedDocuments)
     } catch (err) {
+      // Refresh even if some uploads were successful
+      try {
+        setDocuments(await getDocuments(courseId))
+      } catch {
+        // Keep the previous list if refreshing fails
+      }
+
       setError(
         err instanceof Error ? err.message : 'Upload failed.'
       )
@@ -128,13 +125,9 @@ export default function CourseDetails() {
     }
   }
 
-  // Delete document
+  // Delete a document through Django
   async function handleDelete(id: string) {
-    const confirmed = window.confirm(
-      'Are you sure you want to delete this document?'
-    )
-
-    if (!confirmed) return
+    if (!window.confirm('Delete this document?')) return
 
     setError('')
 
@@ -142,51 +135,33 @@ export default function CourseDetails() {
       await deleteDocument(id)
 
       setDocuments(prev =>
-        prev.filter(document => document.id !== id)
+        prev.filter(doc => doc.id !== id)
       )
     } catch {
       setError('Could not delete document.')
     }
   }
 
-  // Open PDF in a new browser tab
   function handleOpen(document: CourseDocument) {
-    const url = URL.createObjectURL(document.file)
-
-    const newTab = window.open(url, '_blank')
-
-    if (!newTab) {
-      const anchor = window.document.createElement('a')
-      anchor.href = url
-      anchor.download = document.name
-      anchor.click()
-    }
-
-    // Free the temporary URL after one minute
-    setTimeout(() => {
-      URL.revokeObjectURL(url)
-    }, 60000)
+    window.open(document.file, '_blank', 'noopener,noreferrer')
   }
 
-  // Format file size
   function formatSize(bytes: number) {
     return (bytes / 1024 / 1024).toFixed(2) + ' MB'
   }
 
-  // Loading state
   if (loading) {
     return (
-      <div className="text-slate-500">
+      <p className="text-slate-500">
         Loading course...
-      </div>
+      </p>
     )
   }
 
-  // Course not found
   if (!course) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold text-slate-900">
+        <h1 className="text-2xl font-bold">
           Course not found
         </h1>
 
@@ -196,7 +171,7 @@ export default function CourseDetails() {
 
         <Link
           to="/courses"
-          className="text-indigo-600 hover:text-indigo-700"
+          className="text-indigo-600"
         >
           Back to courses
         </Link>
@@ -237,13 +212,14 @@ export default function CourseDetails() {
         </p>
 
         <label
-          className={`inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-3 rounded-lg ${
+          className={`inline-flex items-center gap-2 bg-indigo-600 text-white px-5 py-3 rounded-lg ${
             uploading
               ? 'opacity-50 cursor-not-allowed'
-              : 'cursor-pointer'
+              : 'hover:bg-indigo-700 cursor-pointer'
           }`}
         >
           <Upload size={19} />
+
           {uploading ? 'Uploading...' : 'Upload PDF'}
 
           <input
@@ -257,16 +233,13 @@ export default function CourseDetails() {
         </label>
 
         {error && (
-          <p
-            className="mt-4 text-red-600 text-sm"
-            role="alert"
-          >
+          <p className="mt-4 text-red-600 text-sm" role="alert">
             {error}
           </p>
         )}
       </section>
 
-      {/* Documents section */}
+      {/* Document list */}
       <section>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-semibold">
@@ -295,9 +268,9 @@ export default function CourseDetails() {
           </div>
         ) : (
           <div className="space-y-3">
-            {documents.map(document => (
+            {documents.map(doc => (
               <div
-                key={document.id}
+                key={doc.id}
                 className="flex items-center gap-4 bg-white border border-slate-200 rounded-xl p-4"
               >
                 <div className="bg-indigo-50 text-indigo-600 p-3 rounded-lg">
@@ -306,31 +279,31 @@ export default function CourseDetails() {
 
                 <div className="flex-1 min-w-0">
                   <h3 className="font-medium truncate">
-                    {document.name}
+                    {doc.name}
                   </h3>
 
                   <p className="text-slate-500 text-sm">
-                    {formatSize(document.size)}
+                    {formatSize(doc.size)}
                     {' · '}
                     {new Date(
-                      document.uploadedAt
+                      doc.uploaded_at
                     ).toLocaleDateString()}
                   </p>
                 </div>
 
                 <button
-                  onClick={() => handleOpen(document)}
+                  onClick={() => handleOpen(doc)}
                   title="Open PDF"
-                  aria-label={`Open ${document.name}`}
+                  aria-label={`Open ${doc.name}`}
                   className="text-slate-500 hover:text-indigo-600 cursor-pointer"
                 >
                   <ExternalLink size={20} />
                 </button>
 
                 <button
-                  onClick={() => handleDelete(document.id)}
+                  onClick={() => handleDelete(doc.id)}
                   title="Delete PDF"
-                  aria-label={`Delete ${document.name}`}
+                  aria-label={`Delete ${doc.name}`}
                   className="text-slate-500 hover:text-red-600 cursor-pointer"
                 >
                   <Trash2 size={20} />
