@@ -42,24 +42,6 @@ class DocumentSerializer(serializers.ModelSerializer):
     def get_size(self, obj):
         return obj.file.size if obj.file else 0
 
-    def validate_file(self, file):
-        if file.size > 10 * 1024 * 1024:
-            raise serializers.ValidationError(
-                'Maximum file size is 10 MB.'
-            )
-
-        if not file.name.lower().endswith('.pdf'):
-            raise serializers.ValidationError(
-                'Only PDF files are allowed.'
-            )
-
-        if file.read(5) != b'%PDF-':
-            raise serializers.ValidationError(
-                'Invalid PDF file.'
-            )
-
-        file.seek(0)
-        return file
 
 
     def validate_file(self, file):

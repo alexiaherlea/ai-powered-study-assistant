@@ -22,13 +22,18 @@ class Document(models.Model):
         default=uuid.uuid4,
         editable=False
     )
+
     course = models.ForeignKey(
         Course,
         on_delete=models.CASCADE,
         related_name='documents'
     )
+
     file = models.FileField(upload_to='course_documents/')
+
     uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    extracted_text = models.TextField(blank=True, default='')
 
     def __str__(self):
         return self.file.name
