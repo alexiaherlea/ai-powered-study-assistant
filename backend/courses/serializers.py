@@ -40,8 +40,13 @@ class DocumentSerializer(serializers.ModelSerializer):
         return Path(obj.file.name).name
 
     def get_size(self, obj):
-        return obj.file.size if obj.file else 0
+        if not obj.file:
+            return 0
 
+        try:
+            return obj.file.size
+        except (FileNotFoundError, OSError):
+            return 0
 
 
     def validate_file(self, file):

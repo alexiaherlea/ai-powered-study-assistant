@@ -37,3 +37,34 @@ class Document(models.Model):
 
     def __str__(self):
         return self.file.name
+
+
+
+
+class DocumentChunk(models.Model):
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False
+    )
+
+    document = models.ForeignKey(
+        Document,
+        on_delete=models.CASCADE,
+        related_name='chunks'
+    )
+
+    chunk_index = models.PositiveIntegerField()
+    content = models.TextField()
+
+    class Meta:
+        ordering = ['chunk_index']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['document', 'chunk_index'],
+                name='unique_document_chunk_index'
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.document.file.name} - Chunk {self.chunk_index}"
